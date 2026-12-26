@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest_reality_check import SyntheticMarketConfig, generate_prices, simple_returns
+from backtest_reality_check import SyntheticMarketConfig, generate_prices, load_prices_csv, simple_returns
 
 
 def test_same_seed_is_bit_identical():
@@ -50,3 +50,50 @@ def test_planted_autocorrelation_is_recoverable():
 def test_invalid_config_rejected(kwargs):
     with pytest.raises(ValueError):
         generate_prices(**kwargs)
+
+
+def test_load_prices_csv(tmp_path):
+    path = tmp_path / "prices.csv"
+    path.write_text("date,AAA,BBB\n2024-01-01,10,12.5\n2024-01-02,11,12\n")
+    expected = pd.DataFrame(
+        {"AAA": [10.0, 11.0], "BBB": [12.5, 12.0]},
+        index=pd.DatetimeIndex(["2024-01-01", "2024-01-02"], name="date"),
+    )
+    pd.testing.assert_frame_equal(load_prices_csv(path), expected)
+
+
+def test_load_prices_csv_custom_dates(tmp_path):
+    path = tmp_path / "prices.csv"
+    path.write_text("A,day\n10,20240101\n11,20240102\n")
+    prices = load_prices_csv(str(path), date_column="day")
+    assert prices.index[0] == pd.Timestamp("2024-01-01")
+    raw = load_prices_csv(path, date_column="day", parse_dates=False)
+    assert raw.index.tolist() == ["20240101", "20240102"]
+
+
+@pytest.mark.parametrize(
+    ("rows", "problem"),
+    [
+        ("2024-01-02,10\n2024-01-01,11", "not sorted ascending"),
+        ("2024-01-01,10\n2024-01-01,11", "duplicate timestamps"),
+        ("2024-01-01,0", "non-positive prices"),
+        ("2024-01-01,-1\n2024-01-01,2", "duplicate timestamps.*non-positive prices"),
+        ("2024-01-01,", "missing values"),
+        ("2024-01-01,inf", "infinite values"),
+        ("2024-02-30,10", "invalid dates"),
+        (",10", "Missing"),
+        ("", "price frame is empty"),
+    ],
+)
+def test_load_prices_csv_rejects_bad_data(tmp_path, rows, problem):
+    path = tmp_path / "prices.csv"
+    path.write_text(f"date,A\n{rows}\n")
+    with pytest.raises(ValueError, match=problem):
+        load_prices_csv(path)
+
+
+def test_load_prices_csv_requires_date_column(tmp_path):
+    path = tmp_path / "prices.csv"
+    path.write_text("day,A\n2024-01-01,10\n")
+    with pytest.raises(ValueError, match="Missing date column 'date'"):
+        load_prices_csv(path)

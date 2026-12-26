@@ -1,6 +1,6 @@
-"""Deterministic synthetic market data.
+"""Local CSV input and deterministic synthetic market data.
 
-Everything here is generated from a seeded NumPy random generator, so the same
+Synthetic data is generated from a seeded NumPy random generator, so the same
 arguments always produce exactly the same prices on any machine. No API keys,
 downloads, or external services are involved.
 
@@ -18,6 +18,7 @@ This is not a realistic model of any market. It is a controlled laboratory.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -103,6 +104,35 @@ def generate_prices(config: SyntheticMarketConfig | None = None, **overrides) ->
     df = pd.DataFrame(prices, index=index, columns=columns)
     df.attrs["config"] = asdict(cfg)
     return df
+
+
+def load_prices_csv(path: str | Path, date_column: str = "date", parse_dates: bool = True) -> pd.DataFrame:
+    """Load a local wide CSV with one row per date and one price column per asset.
+
+    Dates must be unique and ascending. The default returns a DatetimeIndex.
+    With parse_dates=False, the original labels must sort in chronological order.
+    Raises ValueError for invalid dates or failed price checks. A user-supplied
+    universe may contain survivorship bias, which this toolkit cannot detect.
+    """
+    # checks imports backtest, which imports simple_returns from this module.
+    from .checks import check_price_data
+
+    # Open locally before calling pandas so it cannot interpret a URL as a download.
+    with Path(path).open("rb") as source:
+        prices = pd.read_csv(source, dtype=str)
+    if date_column not in prices:
+        raise ValueError(f"Missing date column {date_column!r}")
+    dates = prices.pop(date_column)
+    if parse_dates:
+        dates = pd.to_datetime(dates, errors="coerce")
+    if dates.isna().any():
+        raise ValueError(f"Missing or invalid dates in {date_column!r}")
+    prices.index = dates
+    prices = prices.apply(pd.to_numeric, errors="raise").astype(float)
+    result = check_price_data(prices)
+    if result.status == "FAIL":
+        raise ValueError(f"Invalid price data: {result.message}")
+    return prices
 
 
 def simple_returns(prices: pd.DataFrame) -> pd.DataFrame:

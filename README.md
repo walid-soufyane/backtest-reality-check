@@ -116,6 +116,20 @@ The report lists every assumption, the headline metrics net of costs, and one li
 
 You can also use the parts on their own: `run_backtest`, `cost_sweep`, `lag_sweep`, `check_truncation_invariance(my_signal, prices)`, and so on.
 
+### Load local prices
+
+Use a wide CSV with a header such as `date,AAA,BBB` and one row per date.
+Dates must be unique and ascending. Each asset needs a finite, positive price on every row.
+
+```python
+from backtest_reality_check import load_prices_csv
+
+prices = load_prices_csv("prices.csv")  # use date_column="day" for a different date header
+```
+
+The loader reads a local file and raises `ValueError` if `check_price_data` fails.
+These checks cannot detect survivorship bias in the assets you chose.
+
 ### Timing convention
 
 The signal is computed at the close of bar `t`. With `execution_lag=L`, the position earns the return from close `t+L-1` to close `t+L`.
@@ -138,7 +152,7 @@ CI runs the same commands on Python 3.10–3.13.
 
 ```
 src/backtest_reality_check/
-  data.py      synthetic prices
+  data.py      synthetic prices and local CSV input
   backtest.py  run_backtest, cost/lag sweeps, break-even cost
   metrics.py   return and drawdown metrics
   checks.py    verified and illustrative diagnostics
